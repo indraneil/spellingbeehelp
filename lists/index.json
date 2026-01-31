@@ -1,0 +1,8 @@
+{
+  "title": "Available Word Lists",
+  "lists": [
+    { "label": "One-Bee (Beginner)", "file": "One-Bee.json" },
+    { "label": "Two-Bee (Intermediate)", "file": "Two-Bee.json" },
+    { "label": "Three-Bee (Advanced)", "file": "Three-Bee.json" }
+  ]
+}
