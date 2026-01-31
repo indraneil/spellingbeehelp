@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Spelling Bee Practice — Hosted</title>
+  <style>
+    :root {
+      --bg:#0f172a; --card:#111827; --text:#e5e7eb; --muted:#9ca3af;
+      --primary:#2563eb; --primary-600:#1d4ed8; --accent:#10b981; --danger:#ef4444;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+      background:var(--bg); color:var(--text)
+    }
+    .container{max-width:960px;margin:32px auto;padding:0 16px}
+    header h1{margin:0 0 12px}
+    .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+
+    .controls-row,.buttons-row,.answer-row,.status-row,.tts-row{
+      display:flex; gap:16px; align-items:center; flex-wrap:wrap;
+    }
+    .buttons-row{ margin-top:8px; }
+    .answer-row{ margin-top:16px; }
+    .file-label{color:var(--muted)}
+
+    input[type=text]{
+      flex:1 1 320px; padding:12px 14px; font-size:1.1rem; border-radius:8px;
+      border:1px solid #334155; background:#0b1220; color:var(--text); outline:none
+    }
+    input[type=text]:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.3)}
+    input[type=number]{
+      width:88px; padding:8px 10px; font-size:1rem; border-radius:8px;
+      border:1px solid #334155; background:#0b1220; color:var(--text); outline:none
+    }
+    input[type=number]:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.3)}
+    select, input[type=range]{
+      padding:8px 10px; font-size:1rem; border-radius:8px; border:1px solid #334155;
+      background:#0b1220; color:var(--text); outline:none
+    }
+    button{padding:10px 14px; font-size:1rem; border-radius:8px; border:none; cursor:pointer}
+    button.primary{background:var(--primary);color:#fff}
+    button.primary:hover{background:var(--primary-600)}
+    button.secondary{background:#374151;color:#fff}
+    button.secondary:hover{background:#4b5563}
+    button.ghost{background:transparent;color:var(--muted);border:1px solid #374151}
+    button.ghost:hover{color:var(--text);border-color:#4b5563}
+    .danger{background:var(--danger);color:#fff}
+    .danger:hover{filter:brightness(.95)}
+    .feedback{min-height:28px;margin-top:12px;font-size:1.05rem}
+    .feedback.ok{color:var(--accent)}
+    .feedback.err{color:var(--danger)}
+    .status-row{margin-top:8px;justify-content:space-between;color:var(--muted)}
+    footer{margin-top:18px;color:var(--muted)}
+    .divider{width:1px;height:28px;background:#334155;display:inline-block}
+    label.inline{color:var(--muted)}
+    .kbd{padding:2px 6px;border:1px solid #4b5563;border-bottom-width:2px;border-radius:6px;
+         font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+         background:#0b1220;color:#e5e7eb}
+    details.help{margin-top:8px;color:var(--muted)}
+    #activeListLabel{margin-left:auto; color:var(--muted)}
+  </style>
+</head>
+<body>
+  <main id="app" class="container" aria-live="polite">
+    <header>
+      <h1>Spelling Bee Practice</h1>
+
+      <div class="controls-row">
+        <!-- Hosted dropdown -->
+        <label class="inline" for="hostedListSelect">Choose a hosted list:</label>
+        <select id="hostedListSelect" aria-label="Choose a hosted list" disabled>
+          <option value="" selected>Loading...</option>
+        </select>
+        <button id="btnLoadHosted" class="primary" type="button" disabled>Load</button>
+
+        <span class="divider" aria-hidden="true"></span>
+
+        <!-- Upload + sample -->
+        <label for="wordlistInput" class="file-label">Or upload (JSON):</label>
+        <input type="file" id="wordlistInput" accept="application/json" />
+        <button id="btnUseSample" class="secondary" title="Load a built-in sample list">Use sample list</button>
+
+        <span class="divider" aria-hidden="true"></span>
+
+        <!-- Session controls -->
+        <label class="inline" for="sessionSizeInput">Session size:</label>
+        <input id="sessionSizeInput" type="number" min="5" max="500" step="5" value="40" aria-label="Number of words per session" />
+        <button id="btnNewSession" class="primary" type="button" title="Pick a new random subset and start a new session" disabled>New Session</button>
+      </div>
+
+      <!-- TTS controls -->
+      <div class="tts-row">
+        <label class="inline" for="voiceSelect">Voice:</label>
+        <select id="voiceSelect" aria-label="Select voice"></select>
+        <label class="inline" for="rateRange">Rate:</label>
+        <input id="rateRange" type="range" min="0.6" max="1.4" step="0.05" value="0.95" />
+        <span id="rateVal" aria-live="polite">0.95×</span>
+        <button id="btnRefreshVoices" class="ghost" type="button" title="Refresh available TTS voices">Refresh voices</button>
+      </div>
+
+      <details class="help">
+        <summary>Keyboard shortcuts</summary>
+        <div>
+          <span class="kbd">Enter</span> Submit,&nbsp;
+          <span class="kbd">Ctrl</span>+<span class="kbd">R</span> Hear word,&nbsp;
+          <span class="kbd">Ctrl</span>+<span class="kbd">S</span> Hear sentence,&nbsp;
+          <span class="kbd">Ctrl</span>+<span class="kbd">K</span> Skip
+        </div>
+      </details>
+    </header>
+
+    <section id="session" class="card">
+      <div class="prompt">
+        <p class="instruction">Listen carefully, then type the word.</p>
+        <div class="buttons-row">
+          <button id="btnHearWord" class="primary" aria-label="Hear the word again">🔊 Hear word</button>
+          <button id="btnSentence" class="secondary" aria-label="Hear the word used in a sentence" disabled>🗣️ Use in a sentence</button>
+        </div>
+      </div>
+
+      <form id="answerForm" class="answer-row" autocomplete="off">
+        <input id="answerInput" type="text" placeholder="Type the spelling here" aria-label="Type the word spelling"/>
+        <button id="btnSubmit" class="primary" type="submit">Submit</button>
+        <button id="btnSkip" class="ghost" type="button">Skip</button>
+        <button id="btnEnd" class="danger" type="button" title="End this session and see your score">End Session</button>
+      </form>
+
+      <div id="feedback" class="feedback" role="status" aria-live="assertive"></div>
+
+      <div class="status-row">
+        <span id="progress">Word 0 / 0</span>
+        <span id="score">Score: 0 / 0</span>
+        <span id="activeListLabel" title="Currently loaded list"></span>
+      </div>
+    </section>
+
+    <footer>
+      <small>Hosted version (HTTPS). Speech starts only after you press <b>“Hear word”</b>.</small>
+    </footer>
+  </main>
+
+  <script>
+    // -------- Helpers: session size --------
+    function getSessionSize(fullLength){
+      const el = document.getElementById('sessionSizeInput');
+      let n = parseInt(el.value, 10);
+      if (!Number.isFinite(n)) n = 40; // default
+      n = Math.max(5, Math.min(n, Math.max(5, fullLength || 500)));
+      if (String(n) !== el.value) el.value = String(n);
+      return n;
+    }
+
+    // -------- Sample list (for quick demo) --------
+    // Supports 'alternative' as string or array, and sentence optional
+    const SAMPLE_LIST = [
+      {"word":"benevolent","sentence":"The benevolent teacher stayed after class to help students."},
+      {"word":"extraordinary","sentence":"She showed extraordinary talent on the piano.","alternative":["extra-ordinary"]},
+      {"word":"catalog","sentence":"Please look through the catalog to find your book.","alternative":"catalogue"},
+      {"word":"rhythm","sentence":"The rhythm of the drums filled the room."},
+      {"word":"mischievous","sentence":"The mischievous puppy hid my socks.","alternative":["mischievious"]},
+      {"word":"accommodate","sentence":"The hotel can accommodate all the guests."},
+      {"word":"genuine","sentence":"His apology seemed genuine."},
+      {"word":"parallel","sentence":"Draw two parallel lines on the paper."},
+      {"word":"perseverance","sentence":"With perseverance, she solved the difficult puzzle."},
+      {"word":"visible","sentence":"The mountain was visible from our window."}
+    ];
+
+    // -------- Utilities --------
+    function pickSubset(list, n){
+      const arr = [...list];
+      if (arr.length <= n) return arr;
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr.slice(0, n);
+    }
+
+    // -------- TTS helpers --------
+    let voices = [];
+    let selectedVoice = null;
+
+    function refreshVoiceList(){
+      voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+      const sel = document.getElementById('voiceSelect');
+      sel.innerHTML = '';
+      voices.forEach((v, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = `${v.name} (${v.lang})`;
+        sel.appendChild(opt);
+      });
+
+      const savedName = localStorage.getItem('sb.voiceName');
+      const preferred = [
+        savedName,
+        'Microsoft Zira - English (United States)',
+        'Microsoft David - English (United States)',
+        'Microsoft Mark - English (United States)',
+        'Google US English'
+      ].filter(Boolean);
+
+      selectedVoice = null;
+      for (const name of preferred){
+        const m = voices.find(v => v && v.name === name);
+        if (m) { selectedVoice = m; break; }
+      }
+      if (!selectedVoice && voices.length) selectedVoice = voices[0];
+
+      const idx = voices.findIndex(v => v === selectedVoice);
+      if (idx >= 0) sel.value = String(idx);
+    }
+
+    function loadVoicesOnceReady(){
+      if (!('speechSynthesis' in window)) return;
+      refreshVoiceList();
+      window.speechSynthesis.onvoiceschanged = () => refreshVoiceList();
+    }
+
+    function currentRate(){
+      const r = parseFloat(document.getElementById('rateRange').value || '0.95');
+      return Number.isFinite(r) ? r : 0.95;
+    }
+
+    function speak(text, {rate=currentRate(), pitch=1.0} = {}){
+      if(!text || !('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      if (selectedVoice) u.voice = selectedVoice;
+      u.rate = rate; u.pitch = pitch;
+      window.speechSynthesis.speak(u);
+    }
+
+    // -------- Engine --------
+    const normalize = s => s.normalize('NFKD').replace(/\p{Diacritic}/gu,'').trim().toLowerCase();
+
+    class QuizEngine{
+      constructor(){
+        this.words=[]; // items: {word, sentence?, alternatives?: string[]}
+        this.order=[];
+        this.index=-1;
+        this.correct=0;
+        this.total=0;
+        this.active=false;
+      }
+      start(words){
+        this.words=[...words];
+        this.order=Array.from({length:this.words.length},(_,i)=>i);
+        for(let i=this.order.length-1;i>0;i--){
+          const j=Math.floor(Math.random()*(i+1));
+          [this.order[i],this.order[j]]=[this.order[j],this.order[i]];
+        }
+        this.index=-1;
+        this.correct=0;
+        this.total=0;
+        this.active=true;
+      }
+      hasNext(){ return this.active && (this.index+1 < this.order.length); }
+      next(){
+        if(!this.hasNext()) return null;
+        this.index+=1; return this.current();
+      }
+      current(){
+        if(this.index<0||this.index>=this.order.length) return null;
+        return this.words[this.order[this.index]];
+      }
+      check(answer){
+        const cur = this.current();
+        if(!cur) return {correct:false, expected:null, matched:null};
+        this.total+=1;
+        const ans = normalize(answer);
+        const gold = normalize(cur.word);
+        const alts = (cur.alternatives || []).map(normalize);
+        const ok = (ans===gold) || alts.includes(ans);
+        if(ok) this.correct+=1;
+        return {correct:ok, expected:cur.word, matched: ok ? answer : null};
+      }
+      score(){ return {correct:this.correct,total:this.total}; }
+      progress(){ return {current:Math.min(this.index+1,this.order.length), total:this.order.length}; }
+      end(){ this.active=false; }
+    }
+
+    // -------- UI wiring --------
+    const engine = new QuizEngine();
+    const fileInput = document.getElementById('wordlistInput');
+    const btnSample = document.getElementById('btnUseSample');
+    const btnHear = document.getElementById('btnHearWord');
+    const btnSentence = document.getElementById('btnSentence');
+    const btnSkip = document.getElementById('btnSkip');
+    const btnEnd = document.getElementById('btnEnd');
+    const btnNewSession = document.getElementById('btnNewSession');
+    const form = document.getElementById('answerForm');
+    const input = document.getElementById('answerInput');
+    const feedback = document.getElementById('feedback');
+    const progressEl = document.getElementById('progress');
+    const scoreEl = document.getElementById('score');
+    const activeListLabel = document.getElementById('activeListLabel');
+
+    const voiceSelect = document.getElementById('voiceSelect');
+    const rateRange = document.getElementById('rateRange');
+    const rateVal = document.getElementById('rateVal');
+    const btnRefreshVoices = document.getElementById('btnRefreshVoices');
+
+    const hostedListSelect = document.getElementById('hostedListSelect');
+    const btnLoadHosted = document.getElementById('btnLoadHosted');
+    const hostedCatalogUrl = './lists/index.json'; // relative to index.html
+    let hostedCatalog = null;
+
+    let fullList = []; // cleaned, deduped list currently loaded
+
+    function setFeedback({ok, expected}){
+      if(ok){
+        feedback.className='feedback ok';
+        feedback.textContent='✅ Correct! Great job!';
+      }else if(expected){
+        feedback.className='feedback err';
+        feedback.textContent='❌ Close! The correct spelling is: ' + expected;
+      }else{
+        feedback.className='feedback';
+        feedback.textContent='';
+      }
+    }
+    function setStatus(){
+      const p = engine.progress();
+      const s = engine.score();
+      progressEl.textContent = `Word ${p.current} / ${p.total}`;
+      scoreEl.textContent = `Score: ${s.correct} / ${s.total}`;
+    }
+    function clearInput(selectAll=false){
+      if(selectAll){ input.select(); } else { input.value=''; }
+      input.focus();
+    }
+    function announceWord(word){
+      speak(word);
+      // If you ever want double-announce, uncomment:
+      // setTimeout(()=>speak(word), 900);
+    }
+    function announceSentence(sentence){
+      if(!sentence) return;
+      speak(sentence, {rate: Math.min(1.0, currentRate()+0.05)});
+    }
+    function summariseSession(prefix='Session complete!'){
+      const {correct,total} = engine.score();
+      const p = engine.progress();
+      alert(`${prefix}\nYou spelled ${correct} out of ${total} attempted correctly.\nProgress: ${p.current} / ${p.total} words.`);
+    }
+    function setSessionControlsEnabled(enabled){
+      [btnHear, btnSentence, btnSkip, btnEnd, form.querySelector('#btnSubmit'), input]
+        .forEach(el => el.disabled = !enabled);
+    }
+
+    function startNewSession(){
+      if (!fullList || !fullList.length) {
+        alert('Please load a word list or use the sample list first.');
+        return;
+      }
+      const size = getSessionSize(fullList.length);
+      const subset = pickSubset(fullList, size);
+      engine.start(subset);
+      setFeedback({});
+      setStatus();
+      nextWord(true);
+    }
+
+    function nextWord(isFirst=false){
+      const w = engine.next();
+      if(!w){
+        setFeedback({});
+        summariseSession('Session complete!');
+        engine.end();
+        setSessionControlsEnabled(false);
+        return;
+      }
+      setStatus();
+      clearInput(false);
+      // NO AUTOPLAY: Do not call announceWord here.
+      btnSentence.disabled = !w.sentence;
+    }
+
+    // Accept JSON:
+    //  - Array of items: [{word, sentence?, alternative?}]
+    //  - Single object: {word, sentence?, alternative?}
+    // alternative can be string or array of strings
+    function cleanList(raw){
+      const list = Array.isArray(raw) ? raw : [raw];
+      const cleaned=[];
+      const seen=new Set();
+      for(const row of list){
+        if(!row || typeof row !== 'object') continue;
+        const word = (row.word ?? '').toString().trim();
+        const sentence = (row.sentence ?? '').toString().trim();
+        if(!word) continue;
+        const key = normalize(word);
+        if(seen.has(key)) continue;
+        seen.add(key);
+
+        let alternatives = [];
+        if ('alternative' in row && row.alternative != null){
+          if (Array.isArray(row.alternative)) {
+            alternatives = row.alternative
+              .filter(x => x != null)
+              .map(x => x.toString().trim())
+              .filter(x => x.length);
+          } else if (typeof row.alternative === 'string') {
+            const v = row.alternative.trim();
+            if (v) alternatives = [v];
+          }
+        }
+        if ('alternatives' in row && Array.isArray(row.alternatives)){
+          const arr = row.alternatives
+            .filter(x => x != null)
+            .map(x => x.toString().trim())
+            .filter(x => x.length);
+          const set = new Set([...alternatives, ...arr]);
+          alternatives = Array.from(set);
+        }
+
+        cleaned.push({word, sentence, alternatives});
+      }
+      return cleaned;
+    }
+
+    function loadAndStart(list){
+      fullList = cleanList(list);
+      if (!fullList.length) {
+        alert('No valid entries found in the list.');
+        return;
+      }
+      btnNewSession.disabled = false;
+      setSessionControlsEnabled(true);
+      setFeedback({});
+      setStatus();
+      engine.start(pickSubset(fullList, getSessionSize(fullList.length)));
+      nextWord(true); // starts session but DOES NOT speak
+    }
+
+    function endSessionNow(){
+      if (!engine.active){
+        alert('No active session.');
+        return;
+      }
+      summariseSession('Session ended.');
+      engine.end();
+      setSessionControlsEnabled(false);
+    }
+
+    // -------- Hosted list plumbing --------
+    async function fetchJson(url) {
+      const res = await fetch(url, {cache: 'no-store'});
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+      return res.json();
+    }
+
+    function getQueryParams() {
+      const params = new URLSearchParams(window.location.search);
+      return {
+        list: params.get('list') || ''   // e.g., "Two-Bee.json"
+      };
+    }
+
+    async function loadHostedCatalog() {
+      try {
+        hostedCatalog = await fetchJson(hostedCatalogUrl);
+        const items = Array.isArray(hostedCatalog.lists) ? hostedCatalog.lists : [];
+        hostedListSelect.innerHTML = '';
+        if (!items.length) {
+          hostedListSelect.innerHTML = '<option value="">No lists found</option>';
+          hostedListSelect.disabled = true;
+          btnLoadHosted.disabled = true;
+          return;
+        }
+        for (const item of items) {
+          if (!item || !item.file) continue;
+          const opt = document.createElement('option');
+          opt.value = item.file;                 // "One-Bee.json"
+          opt.textContent = item.label || item.file;
+          hostedListSelect.appendChild(opt);
+        }
+        hostedListSelect.disabled = false;
+        btnLoadHosted.disabled = false;
+
+        // Deep-link or saved selection
+        const saved = localStorage.getItem('sb.selectedHostedFile');
+        const qp = getQueryParams();
+        const candidate = qp.list || saved;
+        if (candidate && items.some(x => x.file === candidate)) {
+          hostedListSelect.value = candidate;
+          try {
+            await loadHostedList(candidate);     // auto-load if deep-linked
+          } catch (err) {
+            console.error('Deep-link load failed:', err);
+          }
+        } else if (saved && items.some(x => x.file === saved)) {
+          hostedListSelect.value = saved;
+        }
+      } catch (err) {
+        hostedListSelect.innerHTML = '<option value="">Error loading index</option>';
+        hostedListSelect.disabled = true;
+        btnLoadHosted.disabled = true;
+        console.error('Failed to load hosted index:', err);
+      }
+    }
+
+    async function loadHostedList(fileName) {
+      const url = `./lists/${fileName}`;
+      const data = await fetchJson(url);
+      loadAndStart(data);
+      localStorage.setItem('sb.selectedHostedFile', fileName);
+      if (activeListLabel) activeListLabel.textContent = `List: ${fileName}`;
+    }
+
+    btnLoadHosted.addEventListener('click', async () => {
+      const selected = hostedListSelect.value;
+      if (!selected) return;
+      btnLoadHosted.disabled = true;
+      try {
+        await loadHostedList(selected);
+      } catch (err) {
+        alert(`Failed to load list: ${err.message}`);
+      } finally {
+        btnLoadHosted.disabled = false;
+      }
+    });
+
+    // -------- Events --------
+    btnSample.addEventListener('click',()=> {
+      if (activeListLabel) activeListLabel.textContent = 'List: (Sample)';
+      loadAndStart(SAMPLE_LIST);
+    });
+
+    btnNewSession.addEventListener('click',()=> startNewSession());
+
+    btnHear.addEventListener('click',()=>{
+      const cur=engine.current();
+      if(cur) announceWord(cur.word);
+    });
+    btnSentence.addEventListener('click',()=>{
+      const cur=engine.current();
+      if(cur) announceSentence(cur.sentence);
+    });
+    btnSkip.addEventListener('click',()=>{
+      const cur = engine.current();
+      if (!cur) return;
+      setFeedback({ok:false, expected:cur.word});
+      setStatus();
+      setTimeout(()=> nextWord(false), 600);
+    });
+    btnEnd.addEventListener('click',()=> endSessionNow());
+
+    form.addEventListener('submit',e=>{
+      e.preventDefault();
+      const v = input.value;
+      if(!v.trim()) return;
+      const res = engine.check(v);
+      setFeedback({ok:res.correct, expected:res.correct ? null : res.expected});
+      setStatus();
+      setTimeout(()=> nextWord(false), 700);
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown',e=>{
+      if(e.ctrlKey && (e.key==='r'||e.key==='R')){
+        e.preventDefault(); const c=engine.current(); if(c) announceWord(c.word);
+      }
+      if(e.ctrlKey && (e.key==='s'||e.key==='S')){
+        e.preventDefault(); const c=engine.current(); if(c) announceSentence(c.sentence);
+      }
+      if(e.ctrlKey && (e.key==='k'||e.key==='K')){
+        e.preventDefault(); btnSkip.click();
+      }
+    });
+
+    // TTS voice setup
+    loadVoicesOnceReady();
+    btnRefreshVoices.addEventListener('click',()=> refreshVoiceList());
+    voiceSelect.addEventListener('change', e=>{
+      const idx = parseInt(e.target.value, 10);
+      if (Number.isFinite(idx) && voices[idx]) {
+        selectedVoice = voices[idx];
+        localStorage.setItem('sb.voiceName', selectedVoice.name);
+      }
+    });
+    rateRange.addEventListener('input', e=>{
+      const val = parseFloat(e.target.value);
+      rateVal.textContent = `${val.toFixed(2)}×`;
+      localStorage.setItem('sb.rate', String(val));
+    });
+    const savedRate = parseFloat(localStorage.getItem('sb.rate') || '0.95');
+    if (Number.isFinite(savedRate)) {
+      rateRange.value = String(savedRate);
+      rateVal.textContent = `${savedRate.toFixed(2)}×`;
+    }
+
+    // Upload via FileReader (still works hosted)
+    fileInput.addEventListener('change', async e=>{
+      const file=e.target.files && e.target.files[0];
+      if(!file) return;
+      const text = await file.text();
+      let data;
+      try { data = JSON.parse(text); }
+      catch(err) { alert('Invalid JSON: '+err.message); return; }
+
+      if ((Array.isArray(data) && !data.length) || (!Array.isArray(data) && (data==null || typeof data!=='object'))) {
+        alert('Word list must be an object or a non-empty array of objects');
+        return;
+      }
+      if (activeListLabel) activeListLabel.textContent = 'List: (Uploaded file)';
+      loadAndStart(data);
+    });
+
+    // Init
+    input.focus();
+    loadHostedCatalog(); // fetch ./lists/index.json and wire deep-link if provided
+  </script>
+</body>
+</html>
